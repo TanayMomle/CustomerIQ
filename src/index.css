@@ -1,0 +1,41 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Theme tokens — single source of truth for light/dark colors (ADD §10).
+   Semantic Tailwind color names (bg, surface, text, …) map to these vars. */
+:root {
+  --color-bg: #ffffff;
+  --color-surface: #f5f7fa;
+  --color-border: #dfe3e8;
+  --color-text: #16191d;
+  --color-muted: #59626d;
+  --color-primary: #1a56db;
+  --color-primary-contrast: #ffffff;
+}
+
+:root.dark {
+  --color-bg: #0f1216;
+  --color-surface: #171b21;
+  --color-border: #2a2f37;
+  --color-text: #e8eaed;
+  --color-muted: #9aa4af;
+  --color-primary: #6b9bff;
+  --color-primary-contrast: #0b0d10;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text);
+}
+
+/* Respect reduced-motion preference (ADD §10). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
