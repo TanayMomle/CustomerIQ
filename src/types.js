@@ -23,6 +23,7 @@
  * @property {number} keptRows
  * @property {number} excludedRefunds
  * @property {number} droppedBlankId
+ * @property {number} excludedNonPositive  Lines with Quantity × UnitPrice <= 0.
  */
 
 /**
@@ -37,12 +38,27 @@
  */
 
 /**
+ * @typedef {CustomerRFM & { segment: string }} LabeledCustomer
+ *   A customer's raw RFM with its assigned business segment label attached.
+ */
+
+/**
+ * Result of `labelSegments` (segments module): the per-segment profiles plus
+ * every customer labeled, in input order.
+ * @typedef {Object} SegmentsResult
+ * @property {Segment[]} segments
+ * @property {LabeledCustomer[]} customers
+ */
+
+/**
+ * The assembled pipeline output. KPIs are NOT stored here — they are derived
+ * from `customers`/`segments` by selectors (ADD §4.3). `pca.coords` is index-
+ * aligned with `customers`.
  * @typedef {Object} AnalysisResult
- * @property {CustomerRFM[]} customers
+ * @property {LabeledCustomer[]} customers
  * @property {Segment[]} segments
  * @property {{ coords: Array<[number, number]>, explainedVariance: number[] }} pca
  * @property {CleanReport} exclusion
- * @property {Object} kpis
  */
 
 export {};

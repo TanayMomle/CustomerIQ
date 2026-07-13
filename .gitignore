@@ -4,3 +4,8 @@ dist-ssr
 *.local
 .DS_Store
 .vite
+
+# Editor / tooling
+.claude/
+.vscode/
+.idea/

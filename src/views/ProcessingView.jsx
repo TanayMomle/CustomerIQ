@@ -9,7 +9,15 @@ export default function ProcessingView() {
     state.phase === Phase.VALIDATING ? 'Checking your file…' : 'Analysing your customers…';
 
   return (
-    <div role="status" aria-live="polite" className="mx-auto max-w-md text-center">
+    <div
+      role="status"
+      aria-live="polite"
+      className="mx-auto flex max-w-md flex-col items-center gap-3 py-12 text-center"
+    >
+      <span
+        className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-primary"
+        aria-hidden="true"
+      />
       <p className="text-lg">{message}</p>
     </div>
   );

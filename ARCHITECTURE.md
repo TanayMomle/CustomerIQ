@@ -4,7 +4,7 @@
 |---|---|
 | **Product** | CustomerIQ |
 | **Document** | Architecture Design Document (ADD) — Phase 2 |
-| **Version** | 1.1 (Approved — **Frozen**) |
+| **Version** | 1.2 (Approved — **Frozen**) — updated post-Phase-4: non-positive-revenue exclusion (D12) and the `segments` labeled-customer interface (D13) |
 | **Status** | ✅ Frozen and ready for implementation. No code, no scaffolding, no folders/files created. |
 | **Source of truth** | PRD v1.0 (frozen) — this ADD must satisfy it and adds no new product scope. |
 | **Date** | 2026-07-10 |
@@ -82,12 +82,12 @@ Every module has exactly **one responsibility**. Core modules are pure (no React
 | `statistics` | Thin numeric helpers over **simple-statistics** (mean, quantiles, standardize, log transform). No domain knowledge. |
 | `csvParser` | Turn a `File` into raw row objects using **Papa Parse**. Parsing only — no validation. |
 | `validator` | Check the fixed schema (§13 PRD): required columns present, types parseable. Reporting only — no mutation. |
-| `cleaner` | Preprocess valid rows: exclude `Quantity < 0` (refunds), drop blank `CustomerID`, compute line revenue. Produce cleaned rows + an exclusion report. |
+| `cleaner` | Preprocess valid rows: exclude `Quantity < 0` (refunds), blank `CustomerID`, and non-positive-revenue lines (`Quantity × UnitPrice ≤ 0`); compute line revenue. Produce cleaned rows + an exclusion report. Guarantees every retained customer has Monetary > 0 (D12). |
 | `rfm` | Aggregate cleaned transactions per customer into raw Recency, Frequency, Monetary. |
 | `scaler` | Apply log transform + standardization to RFM → numeric feature matrix (+ retained raw values). |
 | `clustering` | Run **ml-kmeans** with the fixed seed → cluster assignments + centroids. Deterministic k selection within the configured range. |
 | `pca` | Project the scaled feature matrix to 2D via **ml-pca** for the scatter visualization. |
-| `segments` | Map each cluster's RFM profile → deterministic business label + description + recommendation (merged "labeler + insight generator" — see Simplicity Audit §13). |
+| `segments` | Map each cluster's RFM profile → deterministic, unique business label + description + recommendation (merged "labeler + insight generator" — see Simplicity Audit §13), and attach the label to every customer (returns `SegmentsResult`, D13). |
 | `exporter` | Serialize the analysis result to a CSV string and a summary string. Pure string generation — the actual download is triggered by the UI. |
 | `pipeline` | **Orchestrator only.** Compose the above steps in order, short-circuit on the first failure, and return a discriminated `PipelineResult`. Contains no data logic itself. |
 
@@ -123,7 +123,7 @@ The pipeline is a **one-way** transformation. Each stage's output is the next st
             ↓
         Validate         (validator  → schema OK?)
             ↓
-        Clean            (cleaner    → drop refunds/blank IDs + report)
+        Clean            (cleaner    → drop refunds/blank IDs/non-positive revenue + report)
             ↓
         Generate RFM     (rfm        → per-customer R/F/M)
             ↓
@@ -351,13 +351,15 @@ Contracts only — inputs, outputs, dependencies. No implementations. Core funct
 **Shared data contracts (the `T` carried on `success`)**
 - `RawRow` — one parsed CSV row (string-keyed).
 - `ValidationError` — validate-stage failure payload carried in `error`: `{ missingColumns[], typeErrors[], rowCount }`.
-- `CleanResult` — `{ rows[], excludedRefunds, droppedBlankId, keptRows }`.
+- `CleanResult` — `{ rows[], keptRows, excludedRefunds, droppedBlankId, excludedNonPositive }`.
 - `CustomerRFM` — `{ customerId, recency, frequency, monetary }`.
 - `ScaledFeatures` — `{ matrix:number[][], customerIds[], raw:CustomerRFM[] }`.
 - `ClusterResult` — `{ assignments:number[], centroids:number[][], k }`.
 - `PcaResult` — `{ coords:[number,number][], explainedVariance:number[] }`.
 - `Segment` — `{ clusterIndex, label, description, recommendation, size, revenueShare, meanRFM }`.
-- `AnalysisResult` — `{ customers[], segments:Segment[], pca:PcaResult, exclusion:CleanResult, kpis }`.
+- `LabeledCustomer` — `CustomerRFM & { segment: string }` — a customer with its assigned segment label.
+- `SegmentsResult` — `{ segments: Segment[], customers: LabeledCustomer[] }` — the `segments` stage output: per-segment profiles plus every customer labeled, in input order (fulfils FR-17).
+- `AnalysisResult` — `{ customers: LabeledCustomer[], segments:Segment[], pca:PcaResult, exclusion:CleanResult }`. KPIs are **derived by selectors** (§4.3), not stored; `pca.coords` is index-aligned with `customers`.
 - `PipelineResult` — `Result<AnalysisResult>` — what the composed `pipeline` returns.
 
 Every `core/` stage function returns `Result<T>` (Decision 2). The **Outputs** column below shows the payload `T` carried on `success`; the failure branch is always `{ success:false, error }`. `statistics`, `selectors`, and `reducer` are pure helpers *outside* the staged pipeline and return plain values (they have no expected-failure branch).
@@ -366,12 +368,12 @@ Every `core/` stage function returns `Result<T>` (Decision 2). The **Outputs** c
 |---|---|---|---|
 | `csvParser` | `File` | `Promise<Result<{ rows:RawRow[], meta }>>` | Papa Parse |
 | `validator` | `{ rows:RawRow[] }` | `Result<RawRow[]>` (fail → `ValidationError`) | `config` |
-| `cleaner` | `RawRow[]` | `Result<CleanResult>` | `config` |
+| `cleaner` | `RawRow[]` | `Result<CleanResult>` | — |
 | `rfm` | `CleanResult.rows` | `Result<CustomerRFM[]>` | — |
 | `scaler` | `CustomerRFM[]` | `Result<ScaledFeatures>` | `statistics` |
 | `clustering` | `ScaledFeatures.matrix` | `Result<ClusterResult>` | ml-kmeans, `config` (SEED, k-range) |
 | `pca` | `ScaledFeatures.matrix` | `Result<PcaResult>` | ml-pca |
-| `segments` | `ClusterResult` + `CustomerRFM[]` | `Result<Segment[]>` | `config` (thresholds), `statistics` |
+| `segments` | `ClusterResult` + `CustomerRFM[]` | `Result<SegmentsResult>` | — |
 | `exporter` | `AnalysisResult` | `Result<{ csv:string, summary:string }>` | — |
 | `pipeline` | `File` | `Promise<Result<AnalysisResult>>` | all core steps above |
 | `statistics` | numeric arrays | numeric results (plain) | simple-statistics |
@@ -500,6 +502,16 @@ React source ─► Vite build ─► static bundle (dist/) ─► GitHub Pages 
 - *Why:* immutability guarantees the one-way data flow is aliasing-safe, keeps stages pure and independently testable, and reinforces determinism (PRD §8.6).
 - *Alternatives:* in-place mutation for perceived efficiency; a shared accumulator object passed through stages.
 - *Tradeoffs:* minor allocation overhead (negligible at the 25k cap; structural sharing permitted). Accepted.
+
+**D12 — Exclude non-positive-revenue lines in the cleaner (resolves PRD §18).**
+- *Why:* zero/negative `UnitPrice` (and zero `Quantity`) lines yield `lineRevenue ≤ 0`; excluding them guarantees every retained customer has Monetary > 0, so the scaler's `log1p` is always finite. This removes the NaN risk **at its source** rather than clamping it downstream, and implements PRD §18's suggested handling ("exclude non-positive revenue lines").
+- *Alternatives:* keep the lines and clamp Monetary ≥ 0 before `log1p` (hides bad data); block such files in the validator (too harsh — consistent with refunds, they are excluded, not blocking).
+- *Tradeoffs:* a customer whose lines are all non-positive is dropped entirely; reported via the new `excludedNonPositive` count. Accepted.
+
+**D13 — `segments` returns `{ segments, customers }` (labeled customers), not just `Segment[]`.**
+- *Why:* FR-17 requires the assigned label on every retained customer for display and export, and `segments` is the only module that owns the cluster→label mapping. Returning labeled customers here keeps that logic in one place; the pipeline just assembles the `AnalysisResult`.
+- *Alternatives:* return `Segment[]` plus a `clusterIndex→label` map and label customers in the pipeline (splits the labeling concern).
+- *Tradeoffs:* a small refinement of §7's originally illustrative `Segment[]` output. Accepted.
 
 ## 13. Simplicity Audit
 
