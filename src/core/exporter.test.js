@@ -45,6 +45,24 @@ test('a customerId containing a comma is CSV-escaped', () => {
   assert.ok(toExport(analysis).data.csv.includes('"B,X"'));
 });
 
+test('customerIds that look like spreadsheet formulas are neutralized', () => {
+  const risky = {
+    customers: ['=1+1', '+SUM(A1)', '-2+3', '@cmd', '=A,B'].map((customerId) => ({
+      customerId,
+      recency: 1,
+      frequency: 1,
+      monetary: 1,
+      segment: 'Lost',
+    })),
+    segments: [],
+  };
+  const rows = toExport(risky).data.csv.split('\r\n').slice(1);
+  assert.deepEqual(
+    rows.map((r) => r.slice(0, r.lastIndexOf(',1,1,1.00,'))),
+    ["'=1+1", "'+SUM(A1)", "'-2+3", "'@cmd", `"'=A,B"`],
+  );
+});
+
 test('summary lists every segment with its recommendation', () => {
   const { summary } = toExport(analysis).data;
   for (const s of analysis.segments) {

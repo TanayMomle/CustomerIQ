@@ -29,8 +29,14 @@ function toCsv(analysis) {
   return [CSV_HEADER.join(','), ...rows].join('\r\n');
 }
 
+// Spreadsheet apps evaluate cells starting with these characters as formulas.
+const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
+
 function csvCell(value) {
-  const text = String(value);
+  let text = String(value);
+  // Neutralize CSV/formula injection from user-supplied strings (e.g. a
+  // CustomerID of "=HYPERLINK(...)"). Numeric fields are never prefixed.
+  if (typeof value === 'string' && FORMULA_TRIGGER.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
